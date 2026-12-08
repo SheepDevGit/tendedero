@@ -1265,6 +1265,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.toolTip = tip
             menu.addItem(item)
         }
+        // Fork change: copies from an iPhone or another Mac through Universal
+        // Clipboard hang too, unless this is turned off.
+        let remote = ClosureMenuItem(L("Items from other devices")) {
+            ClipboardWatcher.remoteEnabled.toggle()
+        }
+        remote.state = ClipboardWatcher.remoteEnabled ? .on : .off
+        remote.toolTip = L("Text and links copied on another device, such as an iPhone, hang on the line too")
+        menu.addItem(remote)
         menu.addItem(.separator())
 
         let bringDown = NSMenuItem(title: L("Bring the line down"), action: nil, keyEquivalent: "")

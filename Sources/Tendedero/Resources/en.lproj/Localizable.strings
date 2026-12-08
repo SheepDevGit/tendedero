@@ -53,6 +53,8 @@
 "Text" = "Text";
 "Links" = "Links";
 "Images you copy hang on the line too" = "Images you copy hang on the line too";
+"Items from other devices" = "Items from other devices";
+"Text and links copied on another device, such as an iPhone, hang on the line too" = "Text and links copied on another device, such as an iPhone, hang on the line too";
 "Tendedero, hanging copied images" = "Tendedero, hanging copied images";
 "The line is empty" = "The line is empty";
 "%d on the line" = "%d on the line";

@@ -22,6 +22,17 @@
 
 <br>
 
+> **Unofficial fork: Universal Clipboard items can hang.** This is a modified
+> copy of [Tendedero](https://github.com/alejandrobujan/tendedero), not made or
+> endorsed by its author. It adds a switch, **Items from other devices**, under
+> *Hang what you copy* in the menu bar. It is on by default, so text and links
+> copied on an iPhone or another Mac and sent over Universal Clipboard hang on
+> the line too. Turn it off to get the official behavior back. Password-field
+> and password-manager private/concealed/transient copies are still never kept.
+> The app has no auto-updater: *Check for Updates…* only opens tendedero.app.
+> Still, a Homebrew upgrade (`brew upgrade --cask tendedero`) would replace this
+> build with the official app.
+
 ## Out of sight. Within reach.
 
 Every screenshot you take, and anything you copy, hangs on a line just above your screen.
