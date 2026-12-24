@@ -274,7 +274,16 @@ final class Line: ObservableObject {
 
     private func copyPhotos(_ photos: [Pegged]) {
         guard !photos.isEmpty else { return }
-        putOnClipboard(photos.map(\.url))
+        if photos.contains(where: { FileClip.contains($0.url) }) {
+            // Files go on the clipboard as files, a bookmark as its original.
+            guard FileClip.write(photos.map { FileClip.contains($0.url) ? $0.url : (FileClip.target($0.url) ?? $0.url) }, to: pasteboard) else {
+                NSSound.beep()
+                return
+            }
+            onClipboard = (photos.map(\.url), pasteboard.changeCount)
+        } else {
+            putOnClipboard(photos.map(\.url))
+        }
         flashCopied(photos)
     }
 
@@ -294,7 +303,7 @@ final class Line: ObservableObject {
         let photos = actionItems(ids)
         guard !photos.isEmpty else { return }
         let entry = NSPasteboardItem()
-        entry.setString(photos.map { shellEscaped($0.url.path) }.joined(separator: " "), forType: .string)
+        entry.setString(photos.map { shellEscaped(FileClip.contains($0.url) ? FileClip.path($0.url) : $0.url.path) }.joined(separator: " "), forType: .string)
         // Tendedero's own, so the text is not hung as a note.
         entry.setData(Data(), forType: selfCopyType)
         let pb = pasteboard
@@ -350,6 +359,8 @@ final class Line: ObservableObject {
             // that accept several files can paste the whole selection.
             if !isRecording(url), let png = pngData(url) { entry.setData(png, forType: .png) }
             entry.setString(url.absoluteString, forType: .fileURL)
+            // Tendedero's own, so the file is not hung again as a copied file.
+            entry.setData(Data(), forType: selfCopyType)
             return entry
         }
         let pb = pasteboard
@@ -373,6 +384,7 @@ final class Line: ObservableObject {
     /// its app.
     func open(_ id: UUID) {
         guard let item = items.first(where: { $0.id == id }) else { return }
+        if FileClip.contains(item.url) { openTarget(item.url); return }
         if isText(item.url), let link = Note.cached(item.url)?.link {
             NSWorkspace.shared.open(link)
         } else {
@@ -382,8 +394,16 @@ final class Line: ObservableObject {
 
     /// The file itself, in its app. This is how a note is edited, a link
     /// included, so one turned into a link by an edit can be edited back.
+    /// A copied file opens where it is kept, or the original a bookmark
+    /// points at. Beeps if that original is gone.
+    private func openTarget(_ url: URL) {
+        guard let target = FileClip.target(url) else { NSSound.beep(); return }
+        NSWorkspace.shared.open(target)
+    }
+
     func openFile(_ id: UUID) {
         guard let item = items.first(where: { $0.id == id }) else { return }
+        if FileClip.contains(item.url) { openTarget(item.url); return }
         NSWorkspace.shared.open(item.url)
     }
 
@@ -488,7 +508,8 @@ final class Line: ObservableObject {
     func isInInbox(_ id: UUID) -> Bool {
         guard let item = items.first(where: { $0.id == id }) else { return false }
         // Copied text and links are Tendedero's own files too.
-        return Inbox.isTemporaryFile(item.url) || NoteFolder.contains(item.url)
+        // Copied files too: the stored copy, or the bookmark of a big file.
+        return Inbox.isTemporaryFile(item.url) || NoteFolder.contains(item.url) || FileClip.contains(item.url)
     }
 
     func isOnDesktop(_ id: UUID) -> Bool {
@@ -588,8 +609,22 @@ final class Line: ObservableObject {
         guard canSaveToDesktop(id),
               let item = items.first(where: { $0.id == id && !$0.falling }),
               let index = liveIndex(of: id) else { return }
+        if FileClip.isLink(item.url) {
+            // A bookmark points at the user's own file: put a copy of it on
+            // the Desktop and leave both the original and the line alone.
+            guard let source = FileClip.target(item.url) else { NSSound.beep(); return }
+            let target = uniqueURL(in: desktop, for: FileClip.name(item.url))
+            do {
+                try FileManager.default.copyItem(at: source, to: target)
+                desktopSaves[target.standardizedFileURL] = DesktopSave(target)
+            } catch {
+                log.error("Could not save to Desktop: \(error.localizedDescription, privacy: .public)")
+                NSSound.beep()
+            }
+            return
+        }
         let copying = !isInInbox(id)
-        let target = uniqueURL(in: desktop, for: item.url.lastPathComponent)
+        let target = uniqueURL(in: desktop, for: FileClip.contains(item.url) ? FileClip.name(item.url) : item.url.lastPathComponent)
         do {
             if copying {
                 try FileManager.default.copyItem(at: item.url, to: target)
@@ -626,6 +661,9 @@ final class Line: ObservableObject {
     /// not edit video, so a recording opens in the trimming editor instead.
     func markup(_ id: UUID) {
         guard let item = items.first(where: { $0.id == id }) else { return }
+        // Copied files are not marked up here: a bookmark's original would be
+        // edited in place. Holding one opens it instead.
+        if FileClip.contains(item.url) { openTarget(item.url); return }
         if isText(item.url) {
             // Holding a note opens it to edit, as holding a photo marks it up.
             NSWorkspace.shared.open(item.url)
@@ -649,7 +687,7 @@ final class Line: ObservableObject {
     func quickLook(_ id: UUID) {
         let live = items.filter { !$0.falling }
         guard let index = live.firstIndex(where: { $0.id == id }) else { return }
-        QuickLook.shared.show(live.map(\.url), at: index)
+        QuickLook.shared.show(live.map { FileClip.contains($0.url) ? (FileClip.target($0.url) ?? $0.url) : $0.url }, at: index)
     }
 
     /// A file edited in another app shows the new version, on the line and
@@ -675,13 +713,19 @@ final class Line: ObservableObject {
         }
     }
 
+    /// Show in Finder: for a copied file, the file itself or the original a
+    /// bookmark points at.
+    private func finderURL(_ url: URL) -> URL {
+        FileClip.contains(url) ? (FileClip.target(url) ?? url) : url
+    }
+
     func reveal(_ id: UUID) {
         guard let item = items.first(where: { $0.id == id }) else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+        NSWorkspace.shared.activateFileViewerSelecting([finderURL(item.url)])
     }
 
     func reveal(_ ids: [UUID]) {
-        let urls = actionItems(ids).map(\.url)
+        let urls = actionItems(ids).map { finderURL($0.url) }
         guard !urls.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
@@ -1043,6 +1087,7 @@ let selfCopyType = NSPasteboard.PasteboardType("app.tendedero.SelfCopy")
 /// Retina screen, and no more: every photo on the line keeps one in memory.
 func makeThumbnail(_ url: URL, maxPixels: Int = Int(320 * Layout.size.scale), full: Bool = false) -> NSImage? {
     if isRecording(url) { return firstFrame(url, maxPixels: maxPixels) }
+    if FileClip.contains(url) { return MainActor.assumeIsolated { FileClip.card(url, maxPixels: maxPixels, full: full) } }
     if isText(url) { return MainActor.assumeIsolated { noteCard(url, maxPixels: maxPixels, full: full) } }
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     let options: [CFString: Any] = [

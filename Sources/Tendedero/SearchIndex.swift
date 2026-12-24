@@ -38,7 +38,8 @@ final class SearchIndex {
         let before = entries.count
         entries = entries.filter { live.contains($0.key) }
         if entries.count != before { scheduleSave() }
-        for url in urls where !isText(url) { read(url) }
+        // Copied files are searched by name only: never read into memory.
+        for url in urls where !isText(url) && !FileClip.contains(url) { read(url) }
     }
 
     private func read(_ url: URL) {
@@ -80,7 +81,10 @@ final class SearchIndex {
     /// and width: "menu" finds "Menú".
     func matches(_ url: URL, _ words: [String]) -> Bool {
         let text: String
-        if isText(url) {
+        if FileClip.contains(url) {
+            // A copied file is found by its name.
+            text = Self.fold(FileClip.name(url))
+        } else if isText(url) {
             guard let note = Note.cached(url) else { return false }
             var parts = [note.title, note.body]
             if let link = note.link { parts += [link.host ?? "", link.path] }

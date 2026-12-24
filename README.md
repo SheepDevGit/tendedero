@@ -30,6 +30,15 @@
 > the line too. Turn it off to get the official behavior back. Password-field
 > and password-manager private/concealed/transient copies are still never kept.
 > The app has no auto-updater: *Check for Updates…* only opens tendedero.app.
+> It also hangs **files** you copy in Finder or another app, as a file card
+> with the file's icon or preview, its name and its size; folders are not
+> hung. Files up to 100 MB are copied into Tendedero's own folder, so they
+> stay on the line even if the original is deleted. Bigger files are kept
+> only as a small link to the original, marked with a link badge, so they
+> take no extra space. Dragging or removing such a link never moves or
+> deletes the original. The **Files** switch under *Hang what you copy*
+> turns this off.
+>
 > Still, a Homebrew upgrade (`brew upgrade --cask tendedero`) would replace this
 > build with the official app.
 

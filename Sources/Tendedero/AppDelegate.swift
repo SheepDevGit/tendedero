@@ -90,7 +90,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         restoreSettingsOnTermination()
         startWatcher()
-        clipboardWatcher = ClipboardWatcher { [weak self] url in self?.hangCapture(url) }
+        clipboardWatcher = ClipboardWatcher(onImage: { [weak self] url in self?.hangCapture(url) },
+                                            onFiles: { [weak self] url in self?.hangCapture(url) })
         if ClipboardWatcher.isEnabled { clipboardWatcher.start() }
         noteWatcher = NoteWatcher { [weak self] in self?.line.refreshEdited() }
         noteWatcher.start()
@@ -1273,6 +1274,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         remote.state = ClipboardWatcher.remoteEnabled ? .on : .off
         remote.toolTip = L("Text and links copied on another device, such as an iPhone, hang on the line too")
         menu.addItem(remote)
+        // Fork change: files copied in Finder or another app hang too.
+        let files = ClosureMenuItem(L("Files")) {
+            ClipboardWatcher.filesEnabled.toggle()
+            self?.refreshClipboardWatcher()
+        }
+        files.state = ClipboardWatcher.filesEnabled ? .on : .off
+        files.toolTip = L("Files you copy hang on the line too. Up to 100 MB a copy is kept; bigger files hang as a link to the original")
+        menu.addItem(files)
         menu.addItem(.separator())
 
         let bringDown = NSMenuItem(title: L("Bring the line down"), action: nil, keyEquivalent: "")

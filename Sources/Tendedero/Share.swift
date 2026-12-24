@@ -89,6 +89,8 @@ final class Share: NSObject, NSSharingServicePickerDelegate, NSSharingServiceDel
     /// send a link and not a text file. Everything else as its file.
     private func item(for url: URL) -> Any {
         if isText(url), let link = Note.cached(url)?.link { return link as NSURL }
+        // A bookmark shares the original it points at, by reference.
+        if FileClip.isLink(url) { return (FileClip.target(url) ?? url) as NSURL }
         return snapshot(of: url)
     }
 

@@ -322,6 +322,9 @@ final class GrabView: NSView, NSDraggingSource {
     /// A photo drags as its file. A note drags as its words for apps, styled
     /// when it has a style, and as its file for Finder.
     private static func dragWriter(for url: URL) -> NSPasteboardWriting {
+        // A bookmark drags the original it points at, never the .tendlink
+        // file. Copy only, see sourceOperationMaskFor.
+        if FileClip.isLink(url) { return ((FileClip.target(url) ?? url) as NSURL) }
         guard isText(url) else { return url as NSURL }
         let item = NSPasteboardItem()
         if url.pathExtension.lowercased() == "rtf", let data = try? Data(contentsOf: url),
@@ -380,6 +383,11 @@ final class GrabView: NSView, NSDraggingSource {
                          sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         // Apps pick copy. Finder picks move, so a folder or the Desktop keeps
         // the file. Delete is what lets the Dock's Trash accept it.
+        // A bookmark's original is only ever copied: Finder must never move
+        // the user's file out of its folder. A group with one stays copy too.
+        if context == .outsideApplication, let url, FileClip.isLink(url) || dragGroup().contains(where: { FileClip.isLink($0.0) }) {
+            return [.copy]
+        }
         context == .outsideApplication ? [.copy, .move, .delete] : []
     }
 
@@ -388,7 +396,8 @@ final class GrabView: NSView, NSDraggingSource {
         startedDrag = false
         downPoint = nil
         log.notice("Drag ended with operation \(operation.rawValue, privacy: .public)")
-        // Dropped on the Trash: macOS only tells us, we move the file.
+        // Dropped on the Trash: macOS only tells us, we move the file. For a
+        // bookmark that is only the tiny bookmark, never the original.
         if operation.contains(.delete) {
             onDragEnd()
             onTrash()

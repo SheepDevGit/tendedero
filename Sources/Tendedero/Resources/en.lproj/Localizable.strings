@@ -55,6 +55,8 @@
 "Images you copy hang on the line too" = "Images you copy hang on the line too";
 "Items from other devices" = "Items from other devices";
 "Text and links copied on another device, such as an iPhone, hang on the line too" = "Text and links copied on another device, such as an iPhone, hang on the line too";
+"Files" = "Files";
+"Files you copy hang on the line too. Up to 100 MB a copy is kept; bigger files hang as a link to the original" = "Files you copy hang on the line too. Up to 100 MB a copy is kept; bigger files hang as a link to the original";
 "Tendedero, hanging copied images" = "Tendedero, hanging copied images";
 "The line is empty" = "The line is empty";
 "%d on the line" = "%d on the line";
