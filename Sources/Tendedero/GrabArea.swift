@@ -388,7 +388,7 @@ final class GrabView: NSView, NSDraggingSource {
         if context == .outsideApplication, let url, FileClip.isLink(url) || dragGroup().contains(where: { FileClip.isLink($0.0) }) {
             return NSDragOperation.copy
         }
-        context == .outsideApplication ? [.copy, .move, .delete] : []
+        return context == .outsideApplication ? [.copy, .move, .delete] : []
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
