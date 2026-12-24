@@ -1275,7 +1275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         remote.toolTip = L("Text and links copied on another device, such as an iPhone, hang on the line too")
         menu.addItem(remote)
         // Fork change: files copied in Finder or another app hang too.
-        let files = ClosureMenuItem(L("Files")) {
+        let files = ClosureMenuItem(L("Files")) { [weak self] in
             ClipboardWatcher.filesEnabled.toggle()
             self?.refreshClipboardWatcher()
         }

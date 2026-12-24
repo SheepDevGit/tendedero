@@ -386,7 +386,7 @@ final class GrabView: NSView, NSDraggingSource {
         // A bookmark's original is only ever copied: Finder must never move
         // the user's file out of its folder. A group with one stays copy too.
         if context == .outsideApplication, let url, FileClip.isLink(url) || dragGroup().contains(where: { FileClip.isLink($0.0) }) {
-            return [.copy]
+            return NSDragOperation.copy
         }
         context == .outsideApplication ? [.copy, .move, .delete] : []
     }
