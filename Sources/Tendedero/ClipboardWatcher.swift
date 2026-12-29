@@ -14,6 +14,7 @@ final class ClipboardWatcher {
     private let onImage: (URL) -> Void
     /// Copied files, stored off the main thread, arrive here to hang.
     private let onFiles: (URL) -> Void
+    var quickPaste: QuickPasteRemoval?
     private let fileQueue = DispatchQueue(label: "app.tendedero.copied-files", qos: .userInitiated)
     private var timer: Timer?
     private var lastCount = NSPasteboard.general.changeCount
@@ -107,6 +108,13 @@ final class ClipboardWatcher {
     func stop() {
         timer?.invalidate()
         timer = nil
+        quickPaste?.resetClipboard()
+    }
+
+    /// A paste can come before the half-second poll notices a new copy.
+    func syncForPaste() {
+        guard timer != nil else { return }
+        check()
     }
 
     private func check() {
@@ -114,6 +122,7 @@ final class ClipboardWatcher {
         let count = pb.changeCount
         guard count != lastCount else { return }
         lastCount = count
+        quickPaste?.clipboardChanged(to: count)
         // A copied file also brings its name as text and its icon as a
         // picture, so it is looked at first and handled only as a file.
         if let files = FileClip.copiedFiles(pb) {
@@ -135,6 +144,7 @@ final class ClipboardWatcher {
               let type = pb.availableType(from: [.png, .tiff]),
               let data = pb.data(forType: type), data.count <= Self.maxBytes,
               pb.changeCount == count else { return }
+        quickPaste?.loading(count)
         // Decoding a large image takes a moment, so it happens off the main thread.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let png = ClipboardWatcher.png(from: data, type: type)
@@ -142,8 +152,12 @@ final class ClipboardWatcher {
                 // Copied over again in the meantime: that copy is the one that
                 // counts. Turned off in the meantime: nothing hangs.
                 guard let png, NSPasteboard.general.changeCount == count,
-                      let self, self.timer != nil else { return }
+                      let self, self.timer != nil else {
+                    self?.quickPaste?.loaded(count)
+                    return
+                }
                 self.save(png)
+                self.quickPaste?.loaded(count)
             }
         }
     }
@@ -210,15 +224,22 @@ final class ClipboardWatcher {
         // Tendedero's own folders are not copied in.
         let files = files.filter { !$0.standardizedFileURL.path.hasPrefix(Inbox.privateFolder.deletingLastPathComponent().standardizedFileURL.path + "/") }
         guard !files.isEmpty else { return }
+        let count = lastCount
+        if pb.changeCount != count { quickPaste?.resetClipboard() }
+        quickPaste?.loading(count)
         fileQueue.async { [weak self] in
             let stored = files.compactMap { FileClip.store($0) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    defer { self?.quickPaste?.loaded(count) }
                     guard let self, self.timer != nil, Self.filesEnabled else {
                         for url in stored { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
                         return
                     }
-                    for url in stored { self.onFiles(url) }
+                    for url in stored {
+                        self.onFiles(url)
+                        self.quickPaste?.captured(url, count: count)
+                    }
                 }
             }
         }
@@ -228,7 +249,9 @@ final class ClipboardWatcher {
 
     /// Notes and links go to their own folder, apart from the screenshots.
     private func save(text: String, rtf: Data?, link: Bool) {
-        if let last, FileManager.default.fileExists(atPath: last.url.path), lastText == text { return }
+        if let last, FileManager.default.fileExists(atPath: last.url.path), lastText == text {
+            if reuse(last.url) { return }
+        }
         let ext = rtf == nil ? "txt" : "rtf"
         let name = link ? "Link" : "Text"
         let fm = FileManager.default
@@ -246,6 +269,7 @@ final class ClipboardWatcher {
             last = (Data(), url)
             lastText = text
             onImage(url)
+            report(url)
         } catch {
             try? fm.removeItem(at: url)
             log.error("Could not save copied text: \(error.localizedDescription, privacy: .public)")
@@ -262,7 +286,9 @@ final class ClipboardWatcher {
     }
 
     private func save(_ png: Data) {
-        if let last, last.png == png, FileManager.default.fileExists(atPath: last.url.path) { return }
+        if let last, last.png == png, FileManager.default.fileExists(atPath: last.url.path) {
+            if reuse(last.url) { return }
+        }
         let fm = FileManager.default
         var url = Inbox.privateFolder.appendingPathComponent("Clipboard \(Self.stamp()).png")
         var n = 2
@@ -277,10 +303,31 @@ final class ClipboardWatcher {
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             last = (png, url)
             onImage(url)
+            report(url)
         } catch {
             try? fm.removeItem(at: url)
             log.error("Could not save a copied image: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    private func report(_ url: URL) {
+        let count = lastCount
+        guard NSPasteboard.general.changeCount == count else {
+            quickPaste?.resetClipboard()
+            return
+        }
+        quickPaste?.captured(url, count: count)
+    }
+
+    /// Copying the same content again uses the card already on the line.
+    /// False when that card cannot be brought back and a new one is needed.
+    private func reuse(_ url: URL) -> Bool {
+        guard let quickPaste else { return true }
+        if quickPaste.isPending(url) {
+            guard quickPaste.reviveIfPending(url) else { return false }
+        }
+        report(url)
+        return true
     }
 
     private static func stamp() -> String {

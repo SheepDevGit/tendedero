@@ -92,6 +92,56 @@ final class Line: ObservableObject {
 
     var liveCount: Int { items.filter { !$0.falling }.count }
 
+    // MARK: Removing after a quick paste
+
+    /// Takes cards off the line and leaves their files where they are until
+    /// the undo popup closes. Undo puts the very same cards back.
+    func removeAfterPaste(_ ids: [UUID]) -> [QuickRemovedItem] {
+        var removed: [QuickRemovedItem] = []
+        for id in ids where canRemoveAfterPaste(id) {
+            let live = items.filter { !$0.falling }
+            guard let index = live.firstIndex(where: { $0.id == id }) else { continue }
+            let item = live[index]
+            removed.append(QuickRemovedItem(
+                item: item, index: index,
+                before: live[..<index].reversed().map(\.id),
+                after: live[(index + 1)...].map(\.id),
+                owned: isInInbox(id)))
+            items.removeAll { $0.id == id }
+            selectedIDs.remove(id)
+            hitRects[id] = nil
+        }
+        if !removed.isEmpty { save() }
+        return removed
+    }
+
+    @discardableResult
+    func restoreAfterPaste(_ removed: QuickRemovedItem) -> Bool {
+        let item = removed.item
+        guard FileManager.default.fileExists(atPath: item.url.path) else { return false }
+        if items.contains(where: { $0.id == item.id || ($0.url == item.url && !$0.falling) }) {
+            return true
+        }
+        items.removeAll { $0.falling && $0.url == item.url }
+        let live = items.filter { !$0.falling }
+        var target = min(removed.index, live.count)
+        if let next = removed.after.compactMap({ id in live.firstIndex(where: { $0.id == id }) }).first {
+            target = next
+        } else if let previous = removed.before.compactMap({ id in live.firstIndex(where: { $0.id == id }) }).first {
+            target = previous + 1
+        }
+        // Undoing never pushes another card off the line.
+        insert(item, atLiveIndex: target)
+        keepKeptFirst()
+        save()
+        return true
+    }
+
+    func removeAfterPastePendingURLs(_ ids: [UUID]) -> [URL] {
+        ids.filter { canRemoveAfterPaste($0) && isInInbox($0) }
+            .compactMap { id in items.first(where: { $0.id == id })?.url }
+    }
+
     // MARK: Searching
 
     /// The words of what hangs, read once per item.

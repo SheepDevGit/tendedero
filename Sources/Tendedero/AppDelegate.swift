@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// screenshot app saves to.
     private var folderWatchers: [ScreenshotWatcher] = []
     private var clipboardWatcher: ClipboardWatcher!
+    private var quickPaste: QuickPasteRemoval!
     private var noteWatcher: NoteWatcher!
     private var signalSources: [DispatchSourceSignal] = []
     private var hotKey: HotKey?
@@ -92,7 +93,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startWatcher()
         clipboardWatcher = ClipboardWatcher(onImage: { [weak self] url in self?.hangCapture(url) },
                                             onFiles: { [weak self] url in self?.hangCapture(url) })
+        quickPaste = QuickPasteRemoval(line: line)
+        clipboardWatcher.quickPaste = quickPaste
+        quickPaste.syncClipboard = { [weak self] in self?.clipboardWatcher.syncForPaste() }
+        quickPaste.onSettingsChanged = { [weak self] in self?.refreshClipboardWatcher() }
         if ClipboardWatcher.isEnabled { clipboardWatcher.start() }
+        quickPaste.refresh(clipboardActive: ClipboardWatcher.isEnabled)
         noteWatcher = NoteWatcher { [weak self] in self?.line.refreshEdited() }
         noteWatcher.start()
 
@@ -185,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        quickPaste?.terminate()
         if Inbox.isEnabled { Inbox.restore() }
         Share.shared.clearAll()
     }
@@ -404,6 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Watching the clipboard is opt in, from the menu bar only.
     private func refreshClipboardWatcher() {
         if ClipboardWatcher.isEnabled { clipboardWatcher.start() } else { clipboardWatcher.stop() }
+        quickPaste?.refresh(clipboardActive: ClipboardWatcher.isEnabled)
         updateStatusIcon()
     }
 
@@ -413,7 +421,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for sig in [SIGTERM, SIGINT, SIGHUP] {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-            source.setEventHandler {
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated { self?.quickPaste?.terminate() }
                 if Inbox.isEnabled { Inbox.restore() }
                 exit(0)
             }
@@ -1282,6 +1291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         files.state = ClipboardWatcher.filesEnabled ? .on : .off
         files.toolTip = L("Files you copy hang on the line too. Up to 100 MB a copy is kept; bigger files hang as a link to the original")
         menu.addItem(files)
+        for item in quickPaste?.menuItems() ?? [] { menu.addItem(item) }
         menu.addItem(.separator())
 
         let bringDown = NSMenuItem(title: L("Bring the line down"), action: nil, keyEquivalent: "")
